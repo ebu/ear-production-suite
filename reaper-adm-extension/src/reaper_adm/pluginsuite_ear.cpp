@@ -167,6 +167,19 @@ std::vector<int> determineUsedHoaTrackMappingValues(PluginInstance& plugin) {
 
 }
 
+namespace {
+class PluginCallbackWindow
+{
+public:
+    explicit PluginCallbackWindow(EARPluginCallbackHandler& handler) : handler{handler} { handler.expectCallback(); }
+    ~PluginCallbackWindow() { handler.reset(); }
+    PluginCallbackWindow(PluginCallbackWindow const&) = delete;
+    PluginCallbackWindow& operator=(PluginCallbackWindow const&) = delete;
+private:
+    EARPluginCallbackHandler& handler;
+};
+}
+
 std::unique_ptr<Plugin> EARPluginSuite::createAndNamePlugin(std::string const& pluginName, TrackInstance* track, TrackElement* trackElement, int32_t routingToScene) {
     auto cbh = EARPluginCallbackHandler::getInstance();
     auto iip = EARPluginInstanceIdProvider::getInstance();
@@ -196,7 +209,8 @@ std::unique_ptr<Plugin> EARPluginSuite::createAndNamePlugin(std::string const& p
         xml.append("\" />");
     }
 
-    cbh->reset();
+    // Stop accepting callbacks however we leave this function (createPlugin can throw)
+    PluginCallbackWindow callbackWindow{*cbh};
     iip->expectRequest();
     uint32_t inputInstanceId = 0;
     auto plugin = track->createPlugin(pluginName);
@@ -211,7 +225,6 @@ std::unique_ptr<Plugin> EARPluginSuite::createAndNamePlugin(std::string const& p
             cbh->sendData(xml);
         }
     }
-    cbh->reset();
 
     if(!customName.empty()) {
         auto trackName = track->getName();
@@ -560,9 +573,17 @@ std::shared_ptr<EARPluginCallbackHandler> admplug::EARPluginCallbackHandler::get
     return instance;
 }
 
+void admplug::EARPluginCallbackHandler::expectCallback()
+{
+    std::lock_guard<std::mutex> lock(activeCallbackMutex);
+    activeCallback.reset();
+    awaitingCallback = true;
+}
+
 void admplug::EARPluginCallbackHandler::reset()
 {
     std::lock_guard<std::mutex> lock(activeCallbackMutex);
+    awaitingCallback = false;
     activeCallback.reset();
 }
 
@@ -596,6 +617,10 @@ bool admplug::EARPluginCallbackHandler::sendData(std::string const & xmlState)
 void admplug::EARPluginCallbackHandler::setPluginCallback(std::function<void(std::string const&)> callback)
 {
     std::lock_guard<std::mutex> lock(activeCallbackMutex);
+    // Every EAR input plugin registers a callback when loaded, but it is only needed
+    // while we are creating one. The callable's code lives in the plugin's library, so
+    // keeping it any longer risks destroying it after the host has unloaded the plugin.
+    if(!awaitingCallback) return;
     activeCallback = callback;
 }
 
