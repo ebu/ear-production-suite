@@ -46,7 +46,8 @@ public:
     static std::shared_ptr<EARPluginCallbackHandler> getInstance();
 
     // Called by EARPluginSuite
-    void reset();
+    void expectCallback(); // Accept a callback until reset() is called
+    void reset(); // Drop any callback and ignore further ones
     bool waitForPluginResponse(uint16_t maxMs);
     bool sendData(std::string const &xmlState);
 
@@ -57,6 +58,7 @@ private:
 
     std::mutex activeCallbackMutex;
     std::optional<std::function<void(std::string const&)>> activeCallback;
+    bool awaitingCallback{ false };
 };
 
 class EARPluginSuite : public PluginSuite

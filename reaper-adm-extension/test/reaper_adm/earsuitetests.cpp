@@ -328,6 +328,29 @@ TEST_CASE("Object tracks created and plugin instantiated") {
             earSuite.onCreateObjectTrack(*trackElement, api);
         }
 
+        SECTION("Does not keep plugin callbacks after creation") {
+            auto handler = EARPluginCallbackHandler::getInstance();
+            bool called{ false };
+            auto callback = [&called](std::string const&) { called = true; };
+
+            SECTION("when successful") {
+                // Plugins register their callback while being created
+                ON_CALL(api, TrackFX_AddByActualName(_, StrEq("EAR Object"), _, _)).WillByDefault([&](auto&&...) {
+                    handler->setPluginCallback(callback);
+                    return 0;
+                });
+                earSuite.onCreateObjectTrack(*trackElement, api);
+            }
+            SECTION("when the plugin can not be added") {
+                ON_CALL(api, TrackFX_AddByActualName(_, StrEq("EAR Object"), _, _)).WillByDefault(Return(-1));
+                REQUIRE_THROWS(earSuite.onCreateObjectTrack(*trackElement, api));
+            }
+
+            handler->setPluginCallback(callback); // e.g. user adds a plugin
+            REQUIRE_FALSE(handler->sendData(""));
+            REQUIRE_FALSE(called);
+        }
+
         SECTION("Creates route from track") {
             EXPECT_CALL(api, RouteTrackToTrack(_, 0, _, 0, 1, _, _)).Times(1);
             ON_CALL(api, TrackFX_GetCount(_)).WillByDefault(Return(1)); // Needed by PluginInstance::getPluginIndex()
