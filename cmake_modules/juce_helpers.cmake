@@ -38,6 +38,13 @@ function(add_juce_vst3_plugin PLUGIN_NAME)
   target_include_directories(${PLUGIN_NAME}_VST3 PRIVATE ${_SUPPORT_PATH}/ ${EPS_SHARED_DIR})
   target_link_libraries(${PLUGIN_NAME}_VST3 PRIVATE Juce::VST3)
 
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # NNG is linked statically and its worker threads outlive the plugin instances.
+    # If the host unloads the library, those threads crash when they next wake up
+    # (seen as a segfault on REAPER exit), so keep it mapped until the process ends.
+    target_link_options(${PLUGIN_NAME}_VST3 PRIVATE "LINKER:-z,nodelete")
+  endif()
+
   if(PLUGIN_IS_EPS_PLUGIN)
     list(APPEND EPS_PLUGIN_TARGETS ${PLUGIN_NAME}_VST3)
     set(EPS_PLUGIN_TARGETS ${EPS_PLUGIN_TARGETS} CACHE INTERNAL "")
